@@ -8,7 +8,7 @@ from agents.analysis_agent import AnalysisAgent
 from agents.reporting_agent import ReportingAgent
 from schemas.sql_schema import SQLGenerationResult, SQLAgentOutput
 from schemas.state import AnalyticsState
-
+from schemas.planning_schema import AnalysisPlan
 # Configure unbuffered ASCII terminal logger for live pipeline tracing
 logger = logging.getLogger("langgraph_pipeline")
 if not logger.handlers:
@@ -22,6 +22,16 @@ _intent_agent = IntentUnderstandingAgent()
 _analysis_agent = AnalysisAgent()
 _reporting_agent = ReportingAgent()
 
+from security.policy_guard import SSO_USERS, resolve_policy_for_user, set_active_policy
+from database.connection import set_active_database
+
+
+def _bind_user_context(state: dict) -> None:
+    email = state.get("user_email")
+    if email and email in SSO_USERS:
+        user = SSO_USERS[email]
+        set_active_database(user.db_key)
+        set_active_policy(resolve_policy_for_user(user))
 
 def intent_node(state: AnalyticsState) -> dict:
     t0 = time.perf_counter()
@@ -75,6 +85,7 @@ def clarify_intent_node(state: AnalyticsState) -> Command:
 
 
 def planning_node(state: AnalyticsState) -> dict:
+    _bind_user_context(state)
     t0 = time.perf_counter()
     logger.info("[Agent 2: Planning] START | Inspecting schema and building analysis plan...")
     planner = PlanningAgent()
@@ -107,8 +118,33 @@ def planning_node(state: AnalyticsState) -> dict:
     }
 
 
+from schemas.planning_schema import AnalysisPlan, PlanningTask, PlanningTaskType
+
+
 def blocked_plan_node(state: AnalyticsState) -> dict:
-    plan = state["plan"]
+    plan = state.get("plan")
+    if plan is None:
+        intent = state["intent"]
+        reason = (
+            intent.clarification_question
+            or "Request blocked: only read-only business data analysis queries are permitted."
+        )
+        plan = AnalysisPlan.model_construct(
+            original_question=state["question"],
+            overall_objective="Blocked non-analytical or unauthorized request.",
+            selected_tables=[],
+            tasks=[
+                PlanningTask.model_construct(
+                    task_id="blocked_request",
+                    task_type=PlanningTaskType.DATA_DISCOVERY,
+                    description=reason,
+                )
+            ],
+            execution_strategy="Blocked prior to SQL execution.",
+            is_executable=False,
+            data_limitations=[reason],
+        )
+
     reasons = plan.data_limitations or ["Plan is not executable."]
     logger.warning(f"[Agent 3: SQL] SKIPPED | Reason: {reasons}")
     sql_out = SQLAgentOutput(
@@ -121,12 +157,13 @@ def blocked_plan_node(state: AnalyticsState) -> dict:
         executions=[],
     )
     return {
+        "plan": plan,
         "sql_output": sql_out,
         "trace_log": [
             {
                 "stage": "Agent 3: SQL Generation",
                 "status": "skipped",
-                "detail": "Skipped because data availability checks blocked execution.",
+                "detail": "Skipped because request or data availability checks blocked execution.",
             }
         ],
     }
@@ -134,6 +171,7 @@ def blocked_plan_node(state: AnalyticsState) -> dict:
 
 def aggregate_sql_node(state: AnalyticsState) -> dict:
     """Join parallel SQL branches into a single validated SQLAgentOutput."""
+    _bind_user_context(state)
     plan = state["plan"]
     queries = state.get("parallel_queries", [])
     executions = state.get("parallel_executions", [])

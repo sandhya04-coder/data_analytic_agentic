@@ -283,6 +283,7 @@ if active_question:
         final_state = graph.invoke(
             {
                 "question": active_question,
+                "user_email": current_user.email,
                 "prior_context": prior_context,
                 "trace_log": [],
             },

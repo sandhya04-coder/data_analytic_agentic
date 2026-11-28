@@ -34,6 +34,7 @@ def build_analytics_graph():
         {
             "clarify_intent": "clarify_intent",
             "planning_node": "planning_node",
+            "blocked_plan_node": "blocked_plan_node",
         },
     )
     workflow.add_conditional_edges(

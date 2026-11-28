@@ -5,7 +5,7 @@ from agents.sql_agent import SQLGenerationAgent
 from schemas.intent_schema import BusinessIntent
 from schemas.planning_schema import AnalysisPlan, PlanningTask
 from schemas.sql_schema import GeneratedSQLQuery, QueryExecutionResult
-
+from graph.nodes import _bind_user_context
 _sql_agent = SQLGenerationAgent()
 
 
@@ -13,6 +13,7 @@ class SQLWorkerInput(TypedDict):
     active_task: PlanningTask
     plan: AnalysisPlan
     intent: BusinessIntent
+    user_email: str
 
 
 class SQLWorkerOutput(TypedDict):
@@ -24,6 +25,7 @@ class SQLWorkerOutput(TypedDict):
 
 def _execute_single_sql_task(state: SQLWorkerInput) -> SQLWorkerOutput:
     """Subgraph node: generate, validate, explain, execute, and self-correct one SQL task."""
+    _bind_user_context(state)
     task = state["active_task"]
     plan = state["plan"]
     intent = state["intent"]

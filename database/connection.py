@@ -39,6 +39,10 @@ def get_active_database() -> str:
     return _ACTIVE_DB_KEY.get()
 
 
+import time
+from sqlalchemy import create_engine, event, text
+
+
 def _create_readonly_engine(db_path: Path) -> Engine:
     def _ro_connect():
         return sqlite3.connect(
@@ -47,7 +51,21 @@ def _create_readonly_engine(db_path: Path) -> Engine:
             check_same_thread=False,
         )
 
-    return create_engine("sqlite://", creator=_ro_connect)
+    engine = create_engine("sqlite://", creator=_ro_connect)
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        deadline = time.monotonic() + 60.0  # Fresh 10s budget per SQL execution
+        conn.connection.set_progress_handler(
+            lambda: 1 if time.monotonic() > deadline else 0,
+            10000,
+        )
+
+    @event.listens_for(engine, "after_cursor_execute")
+    def _after_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+        conn.connection.set_progress_handler(None, 0)
+
+    return engine
 
 
 def get_engine(db_key: str | None = None) -> Engine:

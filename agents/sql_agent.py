@@ -72,12 +72,13 @@ class SQLGenerationAgent:
             result = run_query(last_query) if checks["success"] else checks
 
             if result["success"]:
+                executed_sql = result.get("executed_sql", last_query)
                 generated = GeneratedSQLQuery(
-                    task_id=task.task_id, query=last_query,
+                    task_id=task.task_id, query=executed_sql,
                     explanation=draft.explanation, tables_used=draft.tables_used,
                 )
                 execution = QueryExecutionResult(
-                    task_id=task.task_id, query=last_query, success=True,
+                    task_id=task.task_id, query=executed_sql, success=True,
                     columns=result["columns"], rows=result["rows"],
                     row_count=result["row_count"], truncated=result["truncated"],
                     attempts=attempt,

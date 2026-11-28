@@ -37,13 +37,22 @@ class PlanningAgent:
 
     def _get_cached_schema_snapshot(self) -> str:
         """Build or retrieve a compact, RBAC-scoped schema + FK snapshot for the active DB."""
-        cache_key = tuple(sorted(get_table_names()))
+        from security.policy_guard import get_active_policy
+        from database.connection import get_active_database
+
+        overview = get_database_overview.invoke({})
+        allowed_tables = tuple(sorted(overview.get("tables", [])))
+        policy = get_active_policy()
+        cache_key = (
+            get_active_database(),
+            policy.policy_id if policy else "unrestricted",
+            allowed_tables,
+        )
         if cache_key in _SCHEMA_SNAPSHOT_CACHE:
             return _SCHEMA_SNAPSHOT_CACHE[cache_key]
 
-        overview = get_database_overview.invoke({})
         relationships = get_table_relationships.invoke({})
-        schemas = {tbl: get_table_schema.invoke({"table_name": tbl}) for tbl in cache_key}
+        schemas = {tbl: get_table_schema.invoke({"table_name": tbl}) for tbl in allowed_tables}
 
         snapshot = json.dumps(
             {
@@ -137,7 +146,7 @@ class PlanningAgent:
         analysis_plan = AnalysisPlan.model_validate(plan_data)
         analysis_plan.original_question = intent.original_question
 
-        invalid_tables = set(analysis_plan.selected_tables) - set(get_table_names())
+        invalid_tables = set(analysis_plan.selected_tables) - set(get_database_overview.invoke({}).get("tables", []))
         if invalid_tables:
             raise ValueError(f"Plan uses tables that do not exist: {sorted(invalid_tables)}")
 

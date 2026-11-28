@@ -340,10 +340,14 @@ def enforce_sql_policy(
         return True, sql, ""
 
     try:
-        parsed = sqlglot.parse_one(sql, read=dialect)
+        statements = [s for s in sqlglot.parse(sql, read=dialect) if s is not None]
     except Exception as exc:
         return False, "", f"SQL Security Parser Error: {exc}"
 
+    if len(statements) != 1:
+        return False, "", "Security Violation: Multiple SQL statements are not permitted."
+
+    parsed = statements[0]
     if not isinstance(parsed, (exp.Select, exp.Union)):
         return False, "", "Security Violation: Only read-only SELECT statements are permitted."
 
@@ -418,16 +422,20 @@ def enforce_sql_policy(
                 if protected_tbl_lower in direct_tables:
                     continue  # Already covered by direct filter above
 
+                best_match: tuple[str, list[tuple[str, str, str]]] | None = None
                 for queried_tbl_lower, qualifier in direct_tables.items():
                     fk_path = _find_fk_path(fk_adj, queried_tbl_lower, protected_tbl_lower)
-                    if fk_path:
-                        exists_ast = _build_transitive_exists_ast(
-                            queried_alias=qualifier,
-                            fk_path=fk_path,
-                            row_predicate_sql=predicate_sql,
-                            dialect=dialect,
-                        )
-                        select_node.where(exists_ast, append=True, copy=False)
-                        break
+                    if fk_path and (best_match is None or len(fk_path) < len(best_match[1])):
+                        best_match = (qualifier, fk_path)
+
+                if best_match:
+                    qualifier, fk_path = best_match
+                    exists_ast = _build_transitive_exists_ast(
+                        queried_alias=qualifier,
+                        fk_path=fk_path,
+                        row_predicate_sql=predicate_sql,
+                        dialect=dialect,
+                    )
+                    select_node.where(exists_ast, append=True, copy=False)
 
     return True, parsed.sql(dialect=dialect), ""

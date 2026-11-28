@@ -12,7 +12,7 @@ class AnalyticsState(TypedDict, total=False):
     question: str
     prior_context: str | None
     clarification_response: str | None
-
+    user_email: str
     # Agent 1 output
     intent: BusinessIntent
 
