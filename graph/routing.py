@@ -4,10 +4,16 @@ from schemas.state import AnalyticsState
 
 
 def route_after_intent(state: AnalyticsState) -> str:
-    """Route to human clarification if needed, otherwise proceed to planning."""
+    """
+    Route ambiguous analytical queries to human clarification (once).
+    If clarification was already attempted and the request is still non-analytical
+    or unclarified, route directly to `blocked_plan_node`.
+    """
     intent = state["intent"]
-    if intent.needs_clarification and not state.get("clarification_response"):
-        return "clarify_intent"
+    if intent.needs_clarification:
+        if not state.get("clarification_response"):
+            return "clarify_intent"
+        return "blocked_plan_node"
     return "planning_node"
 
 
@@ -29,11 +35,11 @@ def route_after_planning(state: AnalyticsState):
         Send(
             "sql_task_worker",
             {
-                "question": state["question"],
-                "intent": state["intent"],
-                "plan": plan,
                 "active_task": task,
+                "plan": plan,
+                "intent": state["intent"],
+                "user_email": state.get("user_email", ""),
             },
         )
-        for task in executable_tasks
+        for task in plan.tasks
     ]

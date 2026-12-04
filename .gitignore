@@ -11,8 +11,15 @@ __pycache__/
 *.zip
 *.csv
 *.db
-*.sqlite
 *.sqlite3
-
+# Database files
+database/*.sqlite
+database/*.db
 # Generated Charts & Reports
 outputs/
+tests/
+scripts/
+schemas/rep_sch_org.py
+reporting/exec_org.py
+reporting/charts_org.py
+agents/reporting_agent_org.py

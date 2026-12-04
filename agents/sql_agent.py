@@ -20,11 +20,12 @@ class SQLGenerationAgent:
 
     def __init__(self, max_retries: int = MAX_SQL_RETRIES):
         self.max_retries = max_retries
-        self.full_schema = SchemaInspector().get_complete_schema()
+
 
     # ---------- helpers ----------
 
     def _schema_text(self, tables: list[str]) -> str:
+        self.full_schema = SchemaInspector().get_complete_schema()
         lines = []
         for table in tables:
             info = self.full_schema.get(table)
@@ -71,12 +72,13 @@ class SQLGenerationAgent:
             result = run_query(last_query) if checks["success"] else checks
 
             if result["success"]:
+                executed_sql = result.get("executed_sql", last_query)
                 generated = GeneratedSQLQuery(
-                    task_id=task.task_id, query=last_query,
+                    task_id=task.task_id, query=executed_sql,
                     explanation=draft.explanation, tables_used=draft.tables_used,
                 )
                 execution = QueryExecutionResult(
-                    task_id=task.task_id, query=last_query, success=True,
+                    task_id=task.task_id, query=executed_sql, success=True,
                     columns=result["columns"], rows=result["rows"],
                     row_count=result["row_count"], truncated=result["truncated"],
                     attempts=attempt,
@@ -84,6 +86,9 @@ class SQLGenerationAgent:
                 return generated, execution, None
 
             last_error = result["error"]
+            # Deterministic RBAC block: fail fast on attempt 1 without wasting LLM retries
+            if last_error and "RBAC Access Denied" in last_error:
+                break
             messages.append(("model", draft.model_dump_json()))
             messages.append(("user",
                 f"That query failed ({result.get('error_type')}): {last_error}\n"
